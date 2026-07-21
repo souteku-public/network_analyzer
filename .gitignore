@@ -1,0 +1,11 @@
+# 測定ログ (実行時に生成される)
+logs/*.csv
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# エディタ / OS
+.DS_Store
+*.swp

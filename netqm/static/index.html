@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>netqm — VPN回線品質測定</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">netqm</span>
+  <span class="ver">VPN回線品質測定</span>
+  <span class="spacer"></span>
+  <span class="conn"><span id="connDot" class="dot"></span><span id="connText">接続中…</span></span>
+  <button id="themeBtn" class="icon-btn" type="button">◐ 表示切替</button>
+</header>
+
+<main>
+  <!-- 役割選択 -->
+  <div class="role-select">
+    <div class="role-card" id="roleReceiver" role="button" tabindex="0">
+      <div class="emoji">📥</div>
+      <div class="big">受信拠点</div>
+      <div class="muted small">相手からの測定パケットを受けてエコー返送する側。<br>先にこちらを「待受開始」にします。</div>
+    </div>
+    <div class="role-card" id="roleSender" role="button" tabindex="0">
+      <div class="emoji">📤</div>
+      <div class="big">送信拠点</div>
+      <div class="muted small">相手(受信拠点)へ測定パケットを送り、品質を計測する側。<br>宛先IPを入れて「測定開始」。</div>
+    </div>
+  </div>
+
+  <!-- ============ 受信拠点パネル ============ -->
+  <section class="panel" id="panelReceiver">
+    <div class="status-banner">
+      <span id="rxStatePill" class="state-pill idle">停止中</span>
+      <span class="small muted">待受: <b id="rxBind">-</b></span>
+      <span class="small muted">接続元: <b id="rxPeer">-</b></span>
+    </div>
+
+    <div class="card">
+      <h2>受信待受の設定</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="rxPort">受信ポート (UDP)</label>
+          <input id="rxPort" type="number" value="5201" min="1" max="65535">
+          <div class="hint">送信拠点でこの番号を指定します (既定 5201)</div>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="rxStart" class="btn btn-start" type="button">📥 受信待受 開始</button>
+        <button id="rxStop" class="btn btn-stop" type="button" disabled>停止</button>
+      </div>
+      <div id="rxErr" class="err" hidden></div>
+    </div>
+
+    <div class="card">
+      <h2>リアルタイム状況</h2>
+      <div class="tiles">
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-blue)"></span>受信スループット</div><div class="v"><span id="rxMbps">–</span><span class="u"> Mbps</span></div></div>
+        <div class="tile"><div class="k">受信パケット</div><div class="v"><span id="rxPps">–</span><span class="u"> pps</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-violet)"></span>自局 RSSI</div><div class="v"><span id="rxRssi">–</span><span class="u"> dBm</span></div></div>
+      </div>
+      <div class="charts" style="margin-top:14px">
+        <div class="chart-box" style="grid-column:1/-1">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-blue)"></span>受信スループット (Mbps)</span><span class="chart-cur" id="rxMbpsCur"></span></div>
+          <canvas id="chRx"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 送信拠点パネル ============ -->
+  <section class="panel" id="panelSender">
+    <div class="status-banner">
+      <span id="txStatePill" class="state-pill idle">停止中</span>
+      <span class="small muted">宛先: <b id="txTarget">-</b></span>
+      <span class="small muted">経過: <b id="txElapsed">0</b> 秒</span>
+      <span id="txVerdict" class="verdict" hidden></span>
+    </div>
+
+    <div class="card">
+      <h2>測定の設定</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="txHost">宛先IPアドレス (受信拠点)</label>
+          <input id="txHost" type="text" placeholder="例: 10.8.0.2">
+          <div class="hint">VPN内のローカルIP推奨。グローバル固定IP / DHCPのグローバルIPも指定可。</div>
+        </div>
+        <div class="field">
+          <label for="txPort">宛先ポート (UDP)</label>
+          <input id="txPort" type="number" value="5201" min="1" max="65535">
+          <div class="hint">受信拠点の待受ポートと一致させる</div>
+        </div>
+        <div class="field">
+          <label for="txTargetMbps">目標スループット (Mbps)</label>
+          <input id="txTargetMbps" type="number" value="10" min="0" step="1">
+          <div class="hint">この速度を流し続けて耐えられるか判定。0 = 最大スループット測定</div>
+        </div>
+        <div class="field">
+          <label for="txPacket">パケットサイズ (byte)</label>
+          <input id="txPacket" type="number" value="1200" min="36" max="65507">
+          <div class="hint">VPNのMTU以内に (既定 1200)</div>
+        </div>
+        <div class="field">
+          <label for="txDuration">測定時間 (秒)</label>
+          <input id="txDuration" type="number" value="30" min="1">
+          <div class="checkbox-row" style="margin-top:6px"><input id="txContinuous" type="checkbox"><label for="txContinuous" style="margin:0">連続測定 (停止まで続ける)</label></div>
+        </div>
+        <div class="field">
+          <label for="txNote">メモ (CSVファイル名に付与)</label>
+          <input id="txNote" type="text" placeholder="例: tokyo-osaka">
+          <div class="hint">記録は1秒解像度でCSV保存されます</div>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="txStart" class="btn btn-start" type="button">📤 測定開始</button>
+        <button id="txStop" class="btn btn-stop" type="button" disabled>停止</button>
+      </div>
+      <div id="txErr" class="err" hidden></div>
+    </div>
+
+    <div class="card">
+      <h2>リアルタイム ダッシュボード</h2>
+      <div class="tiles">
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-blue)"></span>往復スループット</div><div class="v"><span id="mRecv">–</span><span class="u"> Mbps</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-orange)"></span>RTT (平均)</div><div class="v"><span id="mRtt">–</span><span class="u"> ms</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-aqua)"></span>ジッタ</div><div class="v"><span id="mJit">–</span><span class="u"> ms</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-red)"></span>パケット損失</div><div class="v"><span id="mLoss">–</span><span class="u"> %</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-violet)"></span>自局 RSSI</div><div class="v"><span id="mRssiL">–</span><span class="u"> dBm</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-magenta)"></span>相手 RSSI</div><div class="v"><span id="mRssiR">–</span><span class="u"> dBm</span></div></div>
+      </div>
+      <div class="charts" style="margin-top:14px">
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-blue)"></span>スループット (Mbps)</span><span class="chart-cur" id="curThr"></span></div>
+          <canvas id="chThr"></canvas>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-orange)"></span>RTT (ms)</span><span class="chart-cur" id="curRtt"></span></div>
+          <canvas id="chRtt"></canvas>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-aqua)"></span>ジッタ (ms)</span><span class="chart-cur" id="curJit"></span></div>
+          <canvas id="chJit"></canvas>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-red)"></span>パケット損失 (%)</span><span class="chart-cur" id="curLoss"></span></div>
+          <canvas id="chLoss"></canvas>
+        </div>
+        <div class="chart-box" style="grid-column:1/-1">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-violet)"></span>RSSI (dBm) &nbsp;<span class="sw" style="background:var(--s-magenta)"></span>相手</span><span class="chart-cur" id="curRssi"></span></div>
+          <canvas id="chRssi"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>保存済み CSV ログ</h2>
+      <ul class="log-list" id="logList"><li class="muted small">読み込み中…</li></ul>
+    </div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>
