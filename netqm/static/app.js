@@ -58,6 +58,12 @@ class LineChart {
     this.draw();
   }
   setTarget(t) { this.target = (t && t > 0) ? t : null; }
+  // 静的データを一括ロードして 1 回だけ描画 (CSV ビューア用)
+  setAll(times, dataByKey) {
+    this.times = times.slice();
+    this.series.forEach(s => { this.data[s.key] = (dataByKey[s.key] || []).slice(); });
+    this.draw();
+  }
 
   draw() {
     // パネルが表示された直後などにサイズが変わっていれば測り直す
@@ -191,16 +197,21 @@ class LineChart {
 function selectRole(role) {
   $("roleReceiver").classList.toggle("active", role === "receiver");
   $("roleSender").classList.toggle("active", role === "sender");
+  $("roleViewer").classList.toggle("active", role === "viewer");
   $("panelReceiver").classList.toggle("active", role === "receiver");
   $("panelSender").classList.toggle("active", role === "sender");
+  $("panelViewer").classList.toggle("active", role === "viewer");
   localStorage.setItem("netqm-role", role);
   if (role === "sender") refreshLogs();
+  if (role === "viewer") refreshViewerLogs();
   redrawAll();
 }
 $("roleReceiver").addEventListener("click", () => selectRole("receiver"));
 $("roleSender").addEventListener("click", () => selectRole("sender"));
+$("roleViewer").addEventListener("click", () => selectRole("viewer"));
 $("roleReceiver").addEventListener("keydown", e => { if (e.key === "Enter") selectRole("receiver"); });
 $("roleSender").addEventListener("keydown", e => { if (e.key === "Enter") selectRole("sender"); });
+$("roleViewer").addEventListener("keydown", e => { if (e.key === "Enter") selectRole("viewer"); });
 
 // ============ チャート生成 ============
 const chRx = new LineChart($("chRx"), { series: [{ key: "v", colorVar: "--s-blue", label: "受信" }], unit: " Mbps", decimals: 2 });
@@ -215,7 +226,19 @@ const chRssi = new LineChart($("chRssi"), {
   series: [{ key: "l", colorVar: "--s-violet", label: "自局" }, { key: "r", colorVar: "--s-magenta", label: "相手" }],
   unit: " dBm", decimals: 1, yMin0: false
 });
-const allCharts = [chRx, chThr, chRtt, chJit, chLoss, chRssi];
+// 記録ビュー用チャート (全データを表示するので maxPoints を大きく)
+const BIG = 1000000;
+const chVThr = new LineChart($("chVThr"), {
+  series: [{ key: "send", colorVar: "--s-aqua", label: "送信" }, { key: "recv", colorVar: "--s-blue", label: "往復" }],
+  unit: " Mbps", decimals: 2, targetVar: "--s-red", maxPoints: BIG });
+const chVRtt = new LineChart($("chVRtt"), { series: [{ key: "v", colorVar: "--s-orange", label: "RTT" }], unit: " ms", decimals: 2, maxPoints: BIG });
+const chVJit = new LineChart($("chVJit"), { series: [{ key: "v", colorVar: "--s-aqua", label: "ジッタ" }], unit: " ms", decimals: 3, maxPoints: BIG });
+const chVLoss = new LineChart($("chVLoss"), { series: [{ key: "v", colorVar: "--s-red", label: "損失" }], unit: " %", decimals: 2, maxPoints: BIG });
+const chVRssi = new LineChart($("chVRssi"), {
+  series: [{ key: "l", colorVar: "--s-violet", label: "自局" }, { key: "r", colorVar: "--s-magenta", label: "相手" }],
+  unit: " dBm", decimals: 1, yMin0: false, maxPoints: BIG });
+
+const allCharts = [chRx, chThr, chRtt, chJit, chLoss, chRssi, chVThr, chVRtt, chVJit, chVLoss, chVRssi];
 function redrawAll() { allCharts.forEach(c => c.draw()); }
 
 // ============ SSE ストリーム ============
@@ -380,12 +403,158 @@ async function refreshLogs() {
     j.logs.forEach(l => {
       const li = document.createElement("li");
       const kb = (l.size / 1024).toFixed(1);
-      li.innerHTML = "<a href='/api/logs/download?name=" + encodeURIComponent(l.name) +
-        "'>⬇ " + l.name + "</a> <span class='sz'>" + kb + " KB</span>";
+      const dl = document.createElement("a");
+      dl.href = "/api/logs/download?name=" + encodeURIComponent(l.name);
+      dl.textContent = "⬇ " + l.name;
+      const sz = document.createElement("span"); sz.className = "sz"; sz.textContent = kb + " KB";
+      const sp = document.createElement("span"); sp.className = "spacer";
+      const view = document.createElement("a"); view.className = "view-link"; view.textContent = "📊 表示";
+      view.addEventListener("click", () => viewServerLog(l.name));
+      li.append(dl, sz, sp, view);
       ul.appendChild(li);
     });
   } catch (e) { /* ignore */ }
 }
+
+// ============ CSV 記録ビュー ============
+// 保存ログ一覧をプルダウンへ
+async function refreshViewerLogs() {
+  try {
+    const r = await fetch("/api/logs"); const j = await r.json();
+    const sel = $("vSelect");
+    const cur = sel.value;
+    sel.innerHTML = "<option value=''>— 選択してください —</option>";
+    (j.logs || []).forEach(l => {
+      const o = document.createElement("option");
+      o.value = l.name; o.textContent = l.name + "  (" + (l.size / 1024).toFixed(1) + " KB)";
+      sel.appendChild(o);
+    });
+    if (cur) sel.value = cur;
+  } catch (e) { /* ignore */ }
+}
+
+// 2 段ヘッダ(日本語 + キー)や単一ヘッダの CSV を解析して行オブジェクト配列に
+function parseCsv(text) {
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // BOM 除去
+  const lines = text.split(/\r?\n/).filter(l => l.trim() !== "");
+  if (lines.length === 0) return [];
+  const splitRow = (l) => l.split(",").map(c => c.trim());
+  // キー行を探す (elapsed_s か recv_mbps を含む行)。無ければ先頭行をキーに。
+  let headerIdx = 0;
+  for (let i = 0; i < Math.min(3, lines.length); i++) {
+    if (/(^|,)\s*(elapsed_s|recv_mbps|rtt_avg_ms)\s*(,|$)/.test(lines[i])) { headerIdx = i; break; }
+  }
+  const keys = splitRow(lines[headerIdx]);
+  const numeric = new Set(["elapsed_s", "send_mbps", "recv_mbps", "target_mbps",
+    "rtt_avg_ms", "rtt_min_ms", "rtt_max_ms", "jitter_ms", "loss_pct",
+    "sent_pkts", "recv_pkts", "rssi_local_dbm", "rssi_remote_dbm"]);
+  const rows = [];
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const cells = splitRow(lines[i]);
+    const obj = {};
+    keys.forEach((k, idx) => {
+      let v = cells[idx];
+      if (v === undefined) v = "";
+      if (numeric.has(k)) obj[k] = (v === "" ? null : Number(v));
+      else obj[k] = v;
+    });
+    rows.push(obj);
+  }
+  return rows;
+}
+
+function avgOf(arr) {
+  const v = arr.filter(x => x !== null && x !== undefined && !Number.isNaN(x));
+  if (!v.length) return null;
+  return v.reduce((a, b) => a + b, 0) / v.length;
+}
+function maxOf(arr) {
+  const v = arr.filter(x => x !== null && x !== undefined && !Number.isNaN(x));
+  if (!v.length) return null;
+  return Math.max(...v);
+}
+
+function renderViewer(rows, sourceName) {
+  if (!rows || rows.length === 0) { showViewerErr("データ行がありません。CSVの内容を確認してください。"); return; }
+  $("vErr").hidden = true;
+  const col = (k) => rows.map(r => r[k]);
+  const hasKey = (k) => rows.some(r => r[k] !== undefined);
+  if (!hasKey("recv_mbps") && !hasKey("rtt_avg_ms")) {
+    showViewerErr("netqm 形式のCSVではないようです（recv_mbps などの列が見つかりません）。");
+    return;
+  }
+  const times = rows.map(r => (r.timestamp ? String(r.timestamp).split(" ").pop() : String(r.elapsed_s ?? "")));
+  const target = rows.length ? rows[0].target_mbps : 0;
+
+  chVThr.setTarget(target);
+  chVThr.setAll(times, { send: col("send_mbps"), recv: col("recv_mbps") });
+  chVRtt.setAll(times, { v: col("rtt_avg_ms") });
+  chVJit.setAll(times, { v: col("jitter_ms") });
+  chVLoss.setAll(times, { v: col("loss_pct") });
+  chVRssi.setAll(times, { l: col("rssi_local_dbm"), r: col("rssi_remote_dbm") });
+
+  // サマリ
+  $("vRecv").textContent = fmt(avgOf(col("recv_mbps")));
+  $("vRtt").textContent = fmt(avgOf(col("rtt_avg_ms")));
+  $("vJit").textContent = fmt(avgOf(col("jitter_ms")), 3);
+  $("vLoss").textContent = fmt(maxOf(col("loss_pct")));
+  // 耐久達成率 (verdict 列の OK 割合)
+  const verdicts = col("verdict").filter(v => v === "OK" || v === "NG");
+  if (verdicts.length) {
+    const ok = verdicts.filter(v => v === "OK").length;
+    $("vPass").textContent = Math.round(ok / verdicts.length * 100);
+  } else { $("vPass").textContent = "–"; }
+  const dur = rows.length;
+  $("vDur").textContent = dur + " 秒 / " + (target ? ("目標 " + target + " Mbps") : "最大測定");
+  $("vMeta").innerHTML = "ファイル: <b>" + (sourceName || "(ローカル)") + "</b> ／ 記録点数 <b>" + dur + "</b>";
+  $("vResult").hidden = false;
+  // 表示直後にサイズ確定させて再描画
+  requestAnimationFrame(() => [chVThr, chVRtt, chVJit, chVLoss, chVRssi].forEach(c => c.draw()));
+}
+
+function showViewerErr(msg) { const e = $("vErr"); e.hidden = false; e.textContent = msg; }
+
+async function fetchAndRender(name) {
+  try {
+    const r = await fetch("/api/logs/download?name=" + encodeURIComponent(name));
+    if (!r.ok) { showViewerErr("ファイルを取得できませんでした。"); return; }
+    const text = await r.text();
+    renderViewer(parseCsv(text), name);
+  } catch (e) { showViewerErr("読み込みエラー: " + e.message); }
+}
+
+function viewServerLog(name) {
+  selectRole("viewer");
+  $("vSelect").value = name;
+  fetchAndRender(name);
+}
+
+$("vRefresh").addEventListener("click", refreshViewerLogs);
+$("vLoad").addEventListener("click", () => {
+  const name = $("vSelect").value;
+  if (!name) { showViewerErr("一覧からファイルを選択してください。"); return; }
+  fetchAndRender(name);
+});
+
+// ローカルファイル読み込み
+function readLocalFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => renderViewer(parseCsv(String(reader.result)), file.name);
+  reader.onerror = () => showViewerErr("ファイルを読めませんでした。");
+  reader.readAsText(file, "UTF-8");
+}
+$("vDrop").addEventListener("click", () => $("vFile").click());
+$("vFile").addEventListener("change", (e) => readLocalFile(e.target.files[0]));
+["dragover", "dragenter"].forEach(ev => $("vDrop").addEventListener(ev, (e) => {
+  e.preventDefault(); $("vDrop").classList.add("drag");
+}));
+["dragleave", "drop"].forEach(ev => $("vDrop").addEventListener(ev, (e) => {
+  e.preventDefault(); $("vDrop").classList.remove("drag");
+}));
+$("vDrop").addEventListener("drop", (e) => {
+  if (e.dataTransfer.files && e.dataTransfer.files[0]) readLocalFile(e.dataTransfer.files[0]);
+});
 
 // ============ 起動 ============
 connectStream();

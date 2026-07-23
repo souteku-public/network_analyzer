@@ -28,6 +28,11 @@
       <div class="big">送信拠点</div>
       <div class="muted small">相手(受信拠点)へ測定パケットを送り、品質を計測する側。<br>宛先IPを入れて「測定開始」。</div>
     </div>
+    <div class="role-card" id="roleViewer" role="button" tabindex="0">
+      <div class="emoji">📊</div>
+      <div class="big">記録ビュー</div>
+      <div class="muted small">保存済みCSVや別拠点のCSVを読み込んで<br>グラフで振り返る。</div>
+    </div>
   </div>
 
   <!-- ============ 受信拠点パネル ============ -->
@@ -156,7 +161,69 @@
 
     <div class="card">
       <h2>保存済み CSV ログ</h2>
+      <p class="small muted" style="margin-top:-6px">⬇ でダウンロード、📊 でグラフ表示できます。</p>
       <ul class="log-list" id="logList"><li class="muted small">読み込み中…</li></ul>
+    </div>
+  </section>
+
+  <!-- ============ 記録ビュー (CSV可視化) パネル ============ -->
+  <section class="panel" id="panelViewer">
+    <div class="card">
+      <h2>CSVを読み込む</h2>
+      <div class="viewer-src">
+        <div class="field">
+          <label for="vSelect">サーバに保存されたログから選ぶ</label>
+          <select id="vSelect"><option value="">— 選択してください —</option></select>
+          <div class="actions" style="margin-top:10px">
+            <button id="vLoad" class="btn btn-start" type="button" style="min-width:auto;padding:10px 20px;font-size:15px">表示</button>
+            <button id="vRefresh" class="icon-btn" type="button">一覧更新</button>
+          </div>
+        </div>
+        <div class="or">または</div>
+        <div class="field">
+          <label>手元のCSVファイルを開く（別拠点で取ったCSVもここで見られます）</label>
+          <label class="file-drop" id="vDrop">
+            ここにCSVをドラッグ、またはクリックして選択
+            <input id="vFile" type="file" accept=".csv,text/csv" hidden>
+          </label>
+        </div>
+      </div>
+      <div id="vErr" class="err" hidden></div>
+    </div>
+
+    <div class="card" id="vResult" hidden>
+      <h2>測定結果</h2>
+      <div class="viewer-meta" id="vMeta"></div>
+      <div class="tiles">
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-blue)"></span>平均 往復スループット</div><div class="v"><span id="vRecv">–</span><span class="u"> Mbps</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-orange)"></span>平均 RTT</div><div class="v"><span id="vRtt">–</span><span class="u"> ms</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-aqua)"></span>平均 ジッタ</div><div class="v"><span id="vJit">–</span><span class="u"> ms</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-red)"></span>最大 損失</div><div class="v"><span id="vLoss">–</span><span class="u"> %</span></div></div>
+        <div class="tile"><div class="k">耐久達成率</div><div class="v"><span id="vPass">–</span><span class="u"> %</span></div></div>
+        <div class="tile"><div class="k">記録長 / 目標</div><div class="v" style="font-size:20px"><span id="vDur">–</span></div></div>
+      </div>
+      <div class="charts" style="margin-top:14px">
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-blue)"></span>スループット (Mbps)</span></div>
+          <canvas id="chVThr"></canvas>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-orange)"></span>RTT (ms)</span></div>
+          <canvas id="chVRtt"></canvas>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-aqua)"></span>ジッタ (ms)</span></div>
+          <canvas id="chVJit"></canvas>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-red)"></span>パケット損失 (%)</span></div>
+          <canvas id="chVLoss"></canvas>
+        </div>
+        <div class="chart-box" style="grid-column:1/-1">
+          <div class="chart-head"><span class="chart-title"><span class="sw" style="background:var(--s-violet)"></span>RSSI (dBm) &nbsp;<span class="sw" style="background:var(--s-magenta)"></span>相手</span></div>
+          <canvas id="chVRssi"></canvas>
+        </div>
+      </div>
     </div>
   </section>
 </main>

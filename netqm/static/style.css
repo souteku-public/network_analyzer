@@ -96,7 +96,7 @@ header.topbar .spacer { flex: 1; }
 main { max-width: 1180px; margin: 0 auto; padding: 20px; }
 
 /* 役割セレクタ */
-.role-select { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-bottom: 20px; }
+.role-select { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); margin-bottom: 20px; }
 .role-card {
   background: var(--surface); border: 2px solid var(--border);
   border-radius: var(--radius); padding: 22px; cursor: pointer; text-align: center;
@@ -187,3 +187,17 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px; }
 .log-list .sz { color: var(--muted); font-size: 12px; }
 
 .err { color: var(--critical); font-weight: 600; margin-top: 10px; }
+
+/* CSV ビューア */
+.viewer-src { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px,1fr)); gap: 18px; align-items: end; }
+.viewer-src .or { text-align: center; color: var(--muted); font-size: 13px; }
+.file-drop {
+  border: 2px dashed var(--axis); border-radius: 10px; padding: 16px; text-align: center;
+  color: var(--text-2); font-size: 14px; cursor: pointer; background: var(--surface-2);
+}
+.file-drop:hover, .file-drop.drag { border-color: var(--s-blue); }
+.log-list .view-link { color: var(--s-aqua); cursor: pointer; font-weight: 600; text-decoration: none; }
+.log-list .view-link:hover { text-decoration: underline; }
+.log-list .spacer { flex: 1; }
+.viewer-meta { color: var(--text-2); font-size: 14px; margin-bottom: 12px; }
+.viewer-meta b { color: var(--text); }

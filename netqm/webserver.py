@@ -176,6 +176,10 @@ class Handler(BaseHTTPRequestHandler):
             self._download_csv()
         elif path == "/api/stream":
             self._stream()
+        elif path == "/favicon.ico":
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         else:
             self._send_json({"error": "not found"}, 404)
 
