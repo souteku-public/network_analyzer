@@ -216,7 +216,7 @@ $("roleViewer").addEventListener("keydown", e => { if (e.key === "Enter") select
 // ============ チャート生成 ============
 const chRx = new LineChart($("chRx"), { series: [{ key: "v", colorVar: "--s-blue", label: "受信" }], unit: " Mbps", decimals: 2 });
 const chThr = new LineChart($("chThr"), {
-  series: [{ key: "send", colorVar: "--s-aqua", label: "送信" }, { key: "recv", colorVar: "--s-blue", label: "往復" }],
+  series: [{ key: "v", colorVar: "--s-blue", label: "スループット" }],
   unit: " Mbps", decimals: 2, targetVar: "--s-red"
 });
 const chRtt = new LineChart($("chRtt"), { series: [{ key: "v", colorVar: "--s-orange", label: "RTT" }], unit: " ms", decimals: 2 });
@@ -229,7 +229,7 @@ const chRssi = new LineChart($("chRssi"), {
 // 記録ビュー用チャート (全データを表示するので maxPoints を大きく)
 const BIG = 1000000;
 const chVThr = new LineChart($("chVThr"), {
-  series: [{ key: "send", colorVar: "--s-aqua", label: "送信" }, { key: "recv", colorVar: "--s-blue", label: "往復" }],
+  series: [{ key: "v", colorVar: "--s-blue", label: "スループット" }],
   unit: " Mbps", decimals: 2, targetVar: "--s-red", maxPoints: BIG });
 const chVRtt = new LineChart($("chVRtt"), { series: [{ key: "v", colorVar: "--s-orange", label: "RTT" }], unit: " ms", decimals: 2, maxPoints: BIG });
 const chVJit = new LineChart($("chVJit"), { series: [{ key: "v", colorVar: "--s-aqua", label: "ジッタ" }], unit: " ms", decimals: 3, maxPoints: BIG });
@@ -271,28 +271,35 @@ function applyStatus(m) {
   } else { setTxRunning(false); }
 }
 
+const DIR_LABEL = { UL: "上り", DL: "下り", RT: "往復" };
+
 // ---- 送信(測定)側イベント ----
 function onMetrics(m) {
-  $("mRecv").textContent = fmt(m.recv_mbps);
+  $("mRecv").textContent = fmt(m.throughput_mbps);
   $("mRtt").textContent = fmt(m.rtt_avg_ms);
   $("mJit").textContent = fmt(m.jitter_ms, 3);
   $("mLoss").textContent = fmt(m.loss_pct);
-  $("mRssiL").textContent = m.rssi_local_dbm === null ? "N/A" : fmt(m.rssi_local_dbm, 1);
-  $("mRssiR").textContent = m.rssi_remote_dbm === null ? "N/A" : fmt(m.rssi_remote_dbm, 1);
+  $("mRssiL").textContent = m.rssi_local_dbm === null || m.rssi_local_dbm === undefined ? "N/A" : fmt(m.rssi_local_dbm, 1);
+  $("mRssiR").textContent = m.rssi_remote_dbm === null || m.rssi_remote_dbm === undefined ? "N/A" : fmt(m.rssi_remote_dbm, 1);
   $("txElapsed").textContent = m.elapsed_s;
+  if (m.direction) {
+    const dl = DIR_LABEL[m.direction] || m.direction;
+    $("mThrLabel").textContent = dl + " スループット";
+    $("txDirLabel").textContent = dl;
+  }
 
   const t = m.timestamp ? m.timestamp.split(" ").pop() : "";
   chThr.setTarget(m.target_mbps);
-  chThr.push(t, { send: m.send_mbps, recv: m.recv_mbps });
+  chThr.push(t, { v: m.throughput_mbps });
   chRtt.push(t, { v: m.rtt_avg_ms });
   chJit.push(t, { v: m.jitter_ms });
   chLoss.push(t, { v: m.loss_pct });
   chRssi.push(t, { l: m.rssi_local_dbm, r: m.rssi_remote_dbm });
-  $("curThr").textContent = "往復 " + fmt(m.recv_mbps) + " / 送信 " + fmt(m.send_mbps) + " Mbps";
+  $("curThr").textContent = fmt(m.throughput_mbps) + " Mbps";
   $("curRtt").textContent = fmt(m.rtt_avg_ms) + " ms";
   $("curJit").textContent = fmt(m.jitter_ms, 3) + " ms";
   $("curLoss").textContent = fmt(m.loss_pct) + " %";
-  $("curRssi").textContent = (m.rssi_local_dbm === null ? "N/A" : fmt(m.rssi_local_dbm, 1) + " dBm");
+  $("curRssi").textContent = (m.rssi_local_dbm === null || m.rssi_local_dbm === undefined ? "N/A" : fmt(m.rssi_local_dbm, 1) + " dBm");
 
   // 耐久判定 (目標>0のとき)
   if (m.target_mbps && m.target_mbps > 0 && m.verdict) {
@@ -306,7 +313,14 @@ function onMetrics(m) {
 function onTxState(m) {
   if (m.running) {
     setTxRunning(true);
-    if (m.config) $("txTarget").textContent = m.config.host + ":" + m.config.port;
+    if (m.config) {
+      $("txTarget").textContent = m.config.host + ":" + m.config.port;
+      if (m.config.direction) {
+        const dl = DIR_LABEL[m.config.direction.toUpperCase()] || m.config.direction;
+        $("txDirLabel").textContent = dl;
+        $("mThrLabel").textContent = dl + " スループット";
+      }
+    }
     // 新規測定開始時にチャートをクリア
     [chThr, chRtt, chJit, chLoss, chRssi].forEach(c => c.reset());
     $("txElapsed").textContent = "0";
@@ -383,6 +397,7 @@ $("txStart").addEventListener("click", async () => {
   if (!host) { $("txErr").hidden = false; $("txErr").textContent = "宛先IPを入力してください"; return; }
   const cfg = {
     host, port: Number($("txPort").value),
+    direction: $("txDir").value,
     target_mbps: Number($("txTargetMbps").value),
     packet_size: Number($("txPacket").value),
     continuous: $("txContinuous").checked,
@@ -442,12 +457,13 @@ function parseCsv(text) {
   // キー行を探す (elapsed_s か recv_mbps を含む行)。無ければ先頭行をキーに。
   let headerIdx = 0;
   for (let i = 0; i < Math.min(3, lines.length); i++) {
-    if (/(^|,)\s*(elapsed_s|recv_mbps|rtt_avg_ms)\s*(,|$)/.test(lines[i])) { headerIdx = i; break; }
+    if (/(^|,)\s*(elapsed_s|throughput_mbps|recv_mbps|rtt_avg_ms)\s*(,|$)/.test(lines[i])) { headerIdx = i; break; }
   }
   const keys = splitRow(lines[headerIdx]);
-  const numeric = new Set(["elapsed_s", "send_mbps", "recv_mbps", "target_mbps",
-    "rtt_avg_ms", "rtt_min_ms", "rtt_max_ms", "jitter_ms", "loss_pct",
-    "sent_pkts", "recv_pkts", "rssi_local_dbm", "rssi_remote_dbm"]);
+  const numeric = new Set(["elapsed_s", "throughput_mbps", "send_mbps", "recv_mbps",
+    "target_mbps", "rtt_avg_ms", "rtt_min_ms", "rtt_max_ms", "rtt_jitter_ms",
+    "jitter_ms", "loss_pct", "sent_pkts", "recv_pkts",
+    "rssi_local_dbm", "rssi_remote_dbm"]);
   const rows = [];
   for (let i = headerIdx + 1; i < lines.length; i++) {
     const cells = splitRow(lines[i]);
@@ -479,22 +495,25 @@ function renderViewer(rows, sourceName) {
   $("vErr").hidden = true;
   const col = (k) => rows.map(r => r[k]);
   const hasKey = (k) => rows.some(r => r[k] !== undefined);
-  if (!hasKey("recv_mbps") && !hasKey("rtt_avg_ms")) {
-    showViewerErr("netqm 形式のCSVではないようです（recv_mbps などの列が見つかりません）。");
+  if (!hasKey("throughput_mbps") && !hasKey("recv_mbps") && !hasKey("rtt_avg_ms")) {
+    showViewerErr("netqm 形式のCSVではないようです（throughput_mbps などの列が見つかりません）。");
     return;
   }
+  // 新形式(throughput_mbps) / 旧形式(recv_mbps) どちらにも対応
+  const thr = rows.map(r => (r.throughput_mbps !== undefined && r.throughput_mbps !== null)
+    ? r.throughput_mbps : r.recv_mbps);
   const times = rows.map(r => (r.timestamp ? String(r.timestamp).split(" ").pop() : String(r.elapsed_s ?? "")));
   const target = rows.length ? rows[0].target_mbps : 0;
 
   chVThr.setTarget(target);
-  chVThr.setAll(times, { send: col("send_mbps"), recv: col("recv_mbps") });
+  chVThr.setAll(times, { v: thr });
   chVRtt.setAll(times, { v: col("rtt_avg_ms") });
   chVJit.setAll(times, { v: col("jitter_ms") });
   chVLoss.setAll(times, { v: col("loss_pct") });
   chVRssi.setAll(times, { l: col("rssi_local_dbm"), r: col("rssi_remote_dbm") });
 
   // サマリ
-  $("vRecv").textContent = fmt(avgOf(col("recv_mbps")));
+  $("vRecv").textContent = fmt(avgOf(thr));
   $("vRtt").textContent = fmt(avgOf(col("rtt_avg_ms")));
   $("vJit").textContent = fmt(avgOf(col("jitter_ms")), 3);
   $("vLoss").textContent = fmt(maxOf(col("loss_pct")));
@@ -505,8 +524,12 @@ function renderViewer(rows, sourceName) {
     $("vPass").textContent = Math.round(ok / verdicts.length * 100);
   } else { $("vPass").textContent = "–"; }
   const dur = rows.length;
+  const dirRaw = rows[0].direction;
+  const dirLbl = dirRaw ? (DIR_LABEL[String(dirRaw).toUpperCase()] || dirRaw) : "";
   $("vDur").textContent = dur + " 秒 / " + (target ? ("目標 " + target + " Mbps") : "最大測定");
-  $("vMeta").innerHTML = "ファイル: <b>" + (sourceName || "(ローカル)") + "</b> ／ 記録点数 <b>" + dur + "</b>";
+  $("vMeta").innerHTML = "ファイル: <b>" + (sourceName || "(ローカル)") + "</b>"
+    + (dirLbl ? " ／ 方向 <b>" + dirLbl + "</b>" : "")
+    + " ／ 記録点数 <b>" + dur + "</b>";
   $("vResult").hidden = false;
   // 表示直後にサイズ確定させて再描画
   requestAnimationFrame(() => [chVThr, chVRtt, chVJit, chVLoss, chVRssi].forEach(c => c.draw()));

@@ -79,6 +79,7 @@
   <section class="panel" id="panelSender">
     <div class="status-banner">
       <span id="txStatePill" class="state-pill idle">停止中</span>
+      <span class="small muted">方向: <b id="txDirLabel">-</b></span>
       <span class="small muted">宛先: <b id="txTarget">-</b></span>
       <span class="small muted">経過: <b id="txElapsed">0</b> 秒</span>
       <span id="txVerdict" class="verdict" hidden></span>
@@ -87,6 +88,15 @@
     <div class="card">
       <h2>測定の設定</h2>
       <div class="form-grid">
+        <div class="field">
+          <label for="txDir">測定方向</label>
+          <select id="txDir">
+            <option value="ul">上り (送信拠点→受信拠点)</option>
+            <option value="dl">下り (受信拠点→送信拠点)</option>
+            <option value="rt">往復 (両方向まとめて)</option>
+          </select>
+          <div class="hint">LEOは上下で特性が大きく異なるため、方向ごとの測定を推奨</div>
+        </div>
         <div class="field">
           <label for="txHost">宛先IPアドレス (受信拠点)</label>
           <input id="txHost" type="text" placeholder="例: 10.8.0.2">
@@ -128,7 +138,7 @@
     <div class="card">
       <h2>リアルタイム ダッシュボード</h2>
       <div class="tiles">
-        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-blue)"></span>往復スループット</div><div class="v"><span id="mRecv">–</span><span class="u"> Mbps</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-blue)"></span><span id="mThrLabel">スループット</span></div><div class="v"><span id="mRecv">–</span><span class="u"> Mbps</span></div></div>
         <div class="tile"><div class="k"><span class="sw" style="background:var(--s-orange)"></span>RTT (平均)</div><div class="v"><span id="mRtt">–</span><span class="u"> ms</span></div></div>
         <div class="tile"><div class="k"><span class="sw" style="background:var(--s-aqua)"></span>ジッタ</div><div class="v"><span id="mJit">–</span><span class="u"> ms</span></div></div>
         <div class="tile"><div class="k"><span class="sw" style="background:var(--s-red)"></span>パケット損失</div><div class="v"><span id="mLoss">–</span><span class="u"> %</span></div></div>
@@ -195,7 +205,7 @@
       <h2>測定結果</h2>
       <div class="viewer-meta" id="vMeta"></div>
       <div class="tiles">
-        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-blue)"></span>平均 往復スループット</div><div class="v"><span id="vRecv">–</span><span class="u"> Mbps</span></div></div>
+        <div class="tile"><div class="k"><span class="sw" style="background:var(--s-blue)"></span>平均 スループット</div><div class="v"><span id="vRecv">–</span><span class="u"> Mbps</span></div></div>
         <div class="tile"><div class="k"><span class="sw" style="background:var(--s-orange)"></span>平均 RTT</div><div class="v"><span id="vRtt">–</span><span class="u"> ms</span></div></div>
         <div class="tile"><div class="k"><span class="sw" style="background:var(--s-aqua)"></span>平均 ジッタ</div><div class="v"><span id="vJit">–</span><span class="u"> ms</span></div></div>
         <div class="tile"><div class="k"><span class="sw" style="background:var(--s-red)"></span>最大 損失</div><div class="v"><span id="vLoss">–</span><span class="u"> %</span></div></div>

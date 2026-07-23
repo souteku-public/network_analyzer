@@ -113,3 +113,113 @@ class MetricsAccumulator:
             "total_recv": total_recv,
             "overall_loss_pct": loss,
         }
+
+
+class OneWayMeter:
+    """片方向に到着するストリームを計測する (UL は受信側、DL は送信側で使用)。
+
+    - スループット: 窓内の受信バイト
+    - 損失: シーケンス番号の進み (期待) に対する受信数の不足 (RTP 方式)
+    - ジッタ: RFC 3550 の到着間隔ジッタ。送信タイムスタンプ (相手時計) と
+      到着時刻 (自時計) の差 transit の連続差分を使うため、時刻同期は不要
+      (一定オフセットは差分で相殺される)。
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._win_pkts = 0
+        self._win_bytes = 0
+        self._first_seq = None
+        self._max_seq = None
+        self._prev_max_seq = None
+        self._jitter_ns = 0.0
+        self._prev_transit = None
+        self.total_pkts = 0
+        self.total_bytes = 0
+
+    def on_packet(self, seq, t_send_ns, nbytes, arrival_ns):
+        with self._lock:
+            self._win_pkts += 1
+            self._win_bytes += nbytes
+            self.total_pkts += 1
+            self.total_bytes += nbytes
+            if self._first_seq is None:
+                self._first_seq = seq
+                self._prev_max_seq = seq - 1
+            if self._max_seq is None or seq > self._max_seq:
+                self._max_seq = seq
+            transit = arrival_ns - t_send_ns
+            if self._prev_transit is not None:
+                d = abs(transit - self._prev_transit)
+                self._jitter_ns += (d - self._jitter_ns) / 16.0
+            self._prev_transit = transit
+
+    def sample(self, interval):
+        interval = max(interval, 1e-6)
+        with self._lock:
+            pkts = self._win_pkts
+            nbytes = self._win_bytes
+            if self._max_seq is not None and self._prev_max_seq is not None:
+                expected = self._max_seq - self._prev_max_seq
+            else:
+                expected = pkts
+            if expected < pkts:      # 順序逆転などの保護
+                expected = pkts
+            loss = 0.0
+            if expected > 0:
+                loss = max(0.0, min(100.0, (expected - pkts) / expected * 100.0))
+            self._prev_max_seq = self._max_seq
+            jitter_ms = self._jitter_ns / 1e6
+            self._win_pkts = 0
+            self._win_bytes = 0
+        return {
+            "pkts": pkts,
+            "bytes": nbytes,
+            "mbps": nbytes * 8.0 / 1e6 / interval,
+            "loss_pct": loss,
+            "jitter_ms": jitter_ms,
+        }
+
+
+class RttTracker:
+    """RTT (往復遅延) の窓集計。min/avg/max と RTT ジッタ (RFC3550)。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._sum = 0.0
+        self._min = None
+        self._max = None
+        self._count = 0
+        self._jitter_ms = 0.0
+        self._prev = None
+        self.last_ms = None
+
+    def on_rtt(self, rtt_s):
+        with self._lock:
+            self._sum += rtt_s
+            self._count += 1
+            if self._min is None or rtt_s < self._min:
+                self._min = rtt_s
+            if self._max is None or rtt_s > self._max:
+                self._max = rtt_s
+            if self._prev is not None:
+                d = abs(rtt_s - self._prev)
+                self._jitter_ms += (d * 1000.0 - self._jitter_ms) / 16.0
+            self._prev = rtt_s
+            self.last_ms = rtt_s * 1000.0
+
+    def sample(self):
+        with self._lock:
+            avg = (self._sum / self._count) if self._count else None
+            mn, mx = self._min, self._max
+            jit = self._jitter_ms
+            self._sum = 0.0
+            self._min = None
+            self._max = None
+            self._count = 0
+        return {
+            "rtt_avg_ms": avg * 1000.0 if avg is not None else None,
+            "rtt_min_ms": mn * 1000.0 if mn is not None else None,
+            "rtt_max_ms": mx * 1000.0 if mx is not None else None,
+            "rtt_jitter_ms": jit,
+        }

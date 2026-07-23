@@ -16,14 +16,15 @@ LOG_DIR = os.environ.get(
 FIELDS = [
     ("elapsed_s", "経過秒"),
     ("timestamp", "時刻"),
-    ("send_mbps", "送信Mbps"),
-    ("recv_mbps", "往復Mbps"),
+    ("direction", "方向"),
+    ("throughput_mbps", "スループットMbps"),
     ("target_mbps", "目標Mbps"),
+    ("loss_pct", "損失率%"),
+    ("jitter_ms", "ジッタms"),
     ("rtt_avg_ms", "RTT平均ms"),
     ("rtt_min_ms", "RTT最小ms"),
     ("rtt_max_ms", "RTT最大ms"),
-    ("jitter_ms", "ジッタms"),
-    ("loss_pct", "損失率%"),
+    ("rtt_jitter_ms", "RTTジッタms"),
     ("sent_pkts", "送信パケット"),
     ("recv_pkts", "受信パケット"),
     ("rssi_local_dbm", "自RSSI_dBm"),
@@ -41,11 +42,13 @@ def _fmt(v):
 
 
 class CsvLogger:
-    def __init__(self, note=""):
+    def __init__(self, note="", direction=""):
         os.makedirs(LOG_DIR, exist_ok=True)
         stamp = time.strftime("%Y%m%d_%H%M%S")
         safe_note = "".join(c for c in note if c.isalnum() or c in "-_")[:32]
-        name = "measure_%s%s.csv" % (stamp, ("_" + safe_note) if safe_note else "")
+        dtag = ("_" + direction.lower()) if direction else ""
+        name = "measure_%s%s%s.csv" % (
+            stamp, dtag, ("_" + safe_note) if safe_note else "")
         self.path = os.path.join(LOG_DIR, name)
         self.name = name
         self._f = open(self.path, "w", newline="", encoding="utf-8-sig")
