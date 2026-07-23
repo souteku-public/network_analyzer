@@ -48,6 +48,7 @@ class Sender:
         self._ul_lock = threading.Lock()
         self._ul_accum = None
         self._ul_started = False
+        self._last_reply_ns = 0   # 相手からの最後の応答 (到達性判定用)
 
     # ================= 受信・振り分け =================
     def _recv_loop(self, addr, packet_size, target_mbps):
@@ -73,6 +74,8 @@ class Sender:
             hdr = protocol.parse(bytes(buf[:protocol.HEADER_SIZE]))
             if hdr is None or hdr["session_id"] != sid:
                 continue
+            # 相手から何らかの応答が届いた = 双方向に到達できている
+            self._last_reply_ns = now
 
             if ptype == protocol.PTYPE_PONG:
                 rtt_s = (now - hdr["t_send_ns"]) / 1e9
@@ -223,6 +226,13 @@ class Sender:
                     self._pass_windows += 1
                 verdict = "OK" if ok else "NG"
 
+            # 到達性: 相手から応答があったか (3 秒以内)
+            if self._last_reply_ns:
+                reply_age = (time.monotonic_ns() - self._last_reply_ns) / 1e9
+            else:
+                reply_age = None
+            reachable = reply_age is not None and reply_age < 3.0
+
             row = {
                 "elapsed_s": elapsed,
                 "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -240,6 +250,8 @@ class Sender:
                 "rssi_local_dbm": local_rssi,
                 "rssi_remote_dbm": self._remote_rssi,
                 "verdict": verdict,
+                "reachable": reachable,
+                "reply_age_s": reply_age,
             }
             if self.csv:
                 self.csv.write_row(row)
@@ -292,6 +304,7 @@ class Sender:
         self._rtt = RttTracker()
         self._remote_rssi = None
         self._ul_started = False
+        self._last_reply_ns = 0
         self._session_id = int(time.time()) & 0xFFFF
         self._mode = (config.get("direction") or "rt").lower()
         if self._mode not in ("rt", "ul", "dl"):

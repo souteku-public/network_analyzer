@@ -308,6 +308,18 @@ function onMetrics(m) {
     el.className = "verdict " + (pass ? "pass" : "fail");
     el.innerHTML = "耐久判定 <span class='badge'>" + (pass ? "OK 耐えられる" : "NG 未達") + "</span>";
   }
+
+  // 到達性の警告 (2秒経っても相手から一切応答がない)
+  const warn = $("txWarn");
+  if (m.reachable === false && m.elapsed_s >= 2) {
+    warn.hidden = false;
+    warn.textContent = "⚠ 相手拠点から応答がありません。次を確認してください：" +
+      "①受信拠点が「受信待受 開始」になっているか ②宛先IP/ポートが正しいか " +
+      "③受信拠点のファイアウォールでUDPポートが開いているか " +
+      "④両拠点のnetqmが同じバージョンか（更新後は受信側も再起動）。";
+  } else if (m.reachable === true) {
+    warn.hidden = true;
+  }
 }
 
 function onTxState(m) {
@@ -353,10 +365,24 @@ function setTxRunning(on) {
 function onRx(m) {
   $("rxMbps").textContent = fmt(m.rx_mbps);
   $("rxPps").textContent = Math.round(m.rx_pps);
-  $("rxRssi").textContent = m.rssi_dbm === null ? "N/A" : fmt(m.rssi_dbm, 1);
+  $("rxRssi").textContent = m.rssi_dbm === null || m.rssi_dbm === undefined ? "N/A" : fmt(m.rssi_dbm, 1);
   $("rxPeer").textContent = m.peer || "-";
   chRx.push(m.timestamp || "", { v: m.rx_mbps });
   $("rxMbpsCur").textContent = fmt(m.rx_mbps) + " Mbps";
+
+  // バージョン不一致/不明パケットの警告
+  const warn = $("rxWarn");
+  if (m.old_proto) {
+    warn.hidden = false;
+    warn.textContent = "⚠ 旧バージョンの送信拠点からのパケットを受信しています。" +
+      "送信拠点側の netqm を最新に更新し、プロセスを再起動してください（プロトコル互換性なし）。";
+  } else if (m.foreign_pps && m.foreign_pps > 0) {
+    warn.hidden = false;
+    warn.textContent = "⚠ netqm 以外／バージョン違いのパケットを受信しています（" +
+      Math.round(m.foreign_pps) + " pps）。両拠点のバージョンとポート設定を確認してください。";
+  } else {
+    warn.hidden = true;
+  }
 }
 function onRxState(s) {
   if (s.running) {

@@ -57,6 +57,7 @@ class Receiver:
         self.running = False
         self.error = None
         self._sessions = {}
+        self._old_proto_seen = False   # 旧バージョン(NQMP)からのパケットを見たか
         self._reset_counters()
         self.last_peer = None
         self.started_at = None
@@ -64,6 +65,7 @@ class Receiver:
     def _reset_counters(self):
         self._pkts = 0
         self._bytes = 0
+        self._foreign = 0   # magic 不一致 (バージョン違い等) のパケット数
 
     # --- RSSI キャッシュ ---
     def _rssi_loop(self):
@@ -90,7 +92,15 @@ class Receiver:
                         break
                     continue
                 arrival = time.monotonic_ns()
-                if nbytes < protocol.HEADER_SIZE or buf[0:4] != magic:
+                if nbytes < 4:
+                    continue
+                if buf[0:4] != magic:
+                    # magic 不一致: バージョン違い等。旧版(NQMP)なら記録して警告に使う
+                    self._foreign += 1
+                    if bytes(buf[0:4]) == b"NQMP":
+                        self._old_proto_seen = True
+                    continue
+                if nbytes < protocol.HEADER_SIZE:
                     continue
                 ptype = buf[4]
                 self._pkts += 1
@@ -240,6 +250,7 @@ class Receiver:
         interval = max(interval, 1e-6)
         pkts = self._pkts
         nbytes = self._bytes
+        foreign = self._foreign
         self._reset_counters()
         return {
             "rx_pps": pkts / interval,
@@ -247,6 +258,8 @@ class Receiver:
             "rx_packets": pkts,
             "peer": self.last_peer,
             "rssi_dbm": rssi_mod.mdbm_to_dbm(self._rssi_mdbm),
+            "foreign_pps": foreign / interval,
+            "old_proto": self._old_proto_seen,
         }
 
     def status(self):
