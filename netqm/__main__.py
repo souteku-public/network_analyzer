@@ -8,6 +8,7 @@ import argparse
 import socket
 
 from . import __version__
+from . import protocol
 from .webserver import serve
 
 
@@ -36,7 +37,9 @@ def main():
     httpd = serve(args.host, args.port)
     ip = _lan_ip()
     print("=" * 60)
-    print(" netqm v%s  VPN 回線品質測定ダッシュボード" % __version__)
+    print(" netqm v%s (proto %s)  VPN 回線品質測定ダッシュボード"
+          % (__version__, protocol.MAGIC.decode("ascii", "replace")))
+    print(" ※ 送信・受信の両拠点でこのバージョン/protoが一致している必要があります")
     print("=" * 60)
     print(" ブラウザで以下を開いてください:")
     print("   ローカル:   http://127.0.0.1:%d" % args.port)

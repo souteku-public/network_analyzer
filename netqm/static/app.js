@@ -264,6 +264,9 @@ function handleEvent(m) {
 }
 
 function applyStatus(m) {
+  if (m.version) {
+    $("verBadge").textContent = "v" + m.version + " / " + (m.proto || "?");
+  }
   if (m.receiver) { onRxState(m.receiver); }
   if (m.sender && m.sender.running) {
     setTxRunning(true);
@@ -372,14 +375,16 @@ function onRx(m) {
 
   // バージョン不一致/不明パケットの警告
   const warn = $("rxWarn");
+  const from = m.foreign_peer ? "（送信元 " + m.foreign_peer + "）" : "";
   if (m.old_proto) {
     warn.hidden = false;
-    warn.textContent = "⚠ 旧バージョンの送信拠点からのパケットを受信しています。" +
-      "送信拠点側の netqm を最新に更新し、プロセスを再起動してください（プロトコル互換性なし）。";
+    warn.textContent = "⚠ 旧バージョン(NQMP)のパケットを受信しています" + from + "。" +
+      "この送信元がまだ旧コードを実行しています。上のバージョン表示を両拠点で見比べ、" +
+      "旧い側で最新コードに更新のうえ __pycache__ を削除して再起動してください。";
   } else if (m.foreign_pps && m.foreign_pps > 0) {
     warn.hidden = false;
     warn.textContent = "⚠ netqm 以外／バージョン違いのパケットを受信しています（" +
-      Math.round(m.foreign_pps) + " pps）。両拠点のバージョンとポート設定を確認してください。";
+      Math.round(m.foreign_pps) + " pps）" + from + "。両拠点のバージョンとポート設定を確認してください。";
   } else {
     warn.hidden = true;
   }

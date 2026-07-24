@@ -58,6 +58,7 @@ class Receiver:
         self.error = None
         self._sessions = {}
         self._old_proto_seen = False   # 旧バージョン(NQMP)からのパケットを見たか
+        self._foreign_peer = None      # magic 不一致パケットの送信元 (原因特定用)
         self._reset_counters()
         self.last_peer = None
         self.started_at = None
@@ -97,6 +98,7 @@ class Receiver:
                 if buf[0:4] != magic:
                     # magic 不一致: バージョン違い等。旧版(NQMP)なら記録して警告に使う
                     self._foreign += 1
+                    self._foreign_peer = "%s:%d" % addr
                     if bytes(buf[0:4]) == b"NQMP":
                         self._old_proto_seen = True
                     continue
@@ -260,6 +262,7 @@ class Receiver:
             "rssi_dbm": rssi_mod.mdbm_to_dbm(self._rssi_mdbm),
             "foreign_pps": foreign / interval,
             "old_proto": self._old_proto_seen,
+            "foreign_peer": self._foreign_peer,
         }
 
     def status(self):

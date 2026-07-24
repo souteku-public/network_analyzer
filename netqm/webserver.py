@@ -12,6 +12,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import csvlog
+from . import protocol
+from . import __version__
 from .receiver import Receiver
 from .sender import Sender
 
@@ -112,7 +114,9 @@ class AppState:
         with self.lock:
             rx = self.receiver.status() if self.receiver else {"running": False}
             tx = self.sender.status() if self.sender else {"running": False}
-        return {"receiver": rx, "sender": tx}
+        return {"receiver": rx, "sender": tx,
+                "version": __version__,
+                "proto": protocol.MAGIC.decode("ascii", "replace")}
 
 
 STATE = AppState()
