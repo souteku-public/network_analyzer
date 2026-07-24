@@ -420,7 +420,7 @@ $("rxStart").addEventListener("click", async () => {
   if (res.ok === false) { $("rxErr").hidden = false; $("rxErr").textContent = res.error || "開始に失敗しました"; }
   else { chRx.reset(); }
 });
-$("rxStop").addEventListener("click", () => post("/api/receiver/stop"));
+$("rxStop").addEventListener("click", async () => { await post("/api/receiver/stop"); setTimeout(refreshStatus, 300); });
 
 $("txStart").addEventListener("click", async () => {
   $("txErr").hidden = true;
@@ -438,7 +438,7 @@ $("txStart").addEventListener("click", async () => {
   const res = await post("/api/sender/start", cfg);
   if (res.ok === false) { $("txErr").hidden = false; $("txErr").textContent = res.error || "測定開始に失敗しました"; }
 });
-$("txStop").addEventListener("click", () => post("/api/sender/stop"));
+$("txStop").addEventListener("click", async () => { await post("/api/sender/stop"); setTimeout(refreshStatus, 300); });
 
 // ============ CSV ログ一覧 ============
 async function refreshLogs() {
@@ -610,6 +610,18 @@ $("vDrop").addEventListener("drop", (e) => {
   if (e.dataTransfer.files && e.dataTransfer.files[0]) readLocalFile(e.dataTransfer.files[0]);
 });
 
+// ============ 状態の定期照合 ============
+// SSE のイベントを取りこぼしても UI が「測定中」のまま固まらないよう、
+// 3 秒ごとに /api/status と突き合わせて表示状態を復元する。
+async function refreshStatus() {
+  try {
+    const r = await fetch("/api/status");
+    if (r.ok) applyStatus(await r.json());
+  } catch (e) { /* ignore */ }
+}
+setInterval(refreshStatus, 3000);
+
 // ============ 起動 ============
 connectStream();
 selectRole(localStorage.getItem("netqm-role") || "receiver");
+refreshStatus();

@@ -109,6 +109,8 @@ class AppState:
             s = self.sender
         if s:
             s.stop()
+        # 既に計測が終わっていても UI が確実に更新されるよう明示的に通知
+        self.broadcast({"type": "tx_state", "running": False})
 
     def status(self):
         with self.lock:
